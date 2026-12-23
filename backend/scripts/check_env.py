@@ -173,8 +173,9 @@ def database_status() -> str:
     try:
         engine = create_engine(get_settings().database_url, connect_args={"connect_timeout": 3})
         with engine.connect() as conn:
-            version = conn.execute(text("SELECT postgis_full_version()")).scalar()
-        return "reachable, PostGIS " + str(version).split()[1].strip('"')
+            pg = conn.execute(text("SHOW server_version")).scalar()
+            postgis = conn.execute(text("SELECT postgis_lib_version()")).scalar()
+        return f"reachable, PostgreSQL {pg}, PostGIS {postgis}"
     except OperationalError:
         return "not reachable (expected until Docker is running: docker compose up -d db)"
     except Exception as exc:  # noqa: BLE001

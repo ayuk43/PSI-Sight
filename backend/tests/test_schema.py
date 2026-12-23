@@ -58,13 +58,17 @@ def _signal_row(site: Site, message_id: uuid.UUID, **kw) -> dict:
 def test_resent_signal_is_stored_once(db: Session, site: Site) -> None:
     """Catch-up after a network cut may resend messages; each is kept exactly once."""
     message_id = uuid.uuid4()
-    stmt = insert(Signal).on_conflict_do_nothing(index_elements=["message_id"])
+    # RETURNING gives the new id when stored, nothing when ignored as a duplicate.
+    # (rowcount is not reliable for inserts run through the ORM session.)
+    stmt = (
+        insert(Signal)
+        .values(_signal_row(site, message_id, edge_seq=41))
+        .on_conflict_do_nothing(index_elements=["message_id"])
+        .returning(Signal.id)
+    )
 
-    first = db.execute(stmt.values(_signal_row(site, message_id, edge_seq=41)))
-    again = db.execute(stmt.values(_signal_row(site, message_id, edge_seq=41)))
-
-    assert first.rowcount == 1
-    assert again.rowcount == 0
+    assert db.execute(stmt).scalar_one_or_none() is not None  # stored
+    assert db.execute(stmt).scalar_one_or_none() is None  # resent: ignored
     count = db.scalar(select(func.count()).where(Signal.message_id == message_id))
     assert count == 1
 
@@ -185,9 +189,14 @@ def test_offline_phone_action_syncs_once(db: Session, site: Site, operator: User
     row = {"incident_id": incident.id, "kind": ActionKind.NOTE, "actor_user_id": operator.id,
            "note": "On site, door secured", "client_action_id": client_id,
            "client_recorded_at": NOW}
-    stmt = insert(Action).on_conflict_do_nothing(index_elements=["client_action_id"])
-    assert db.execute(stmt.values(row)).rowcount == 1
-    assert db.execute(stmt.values(row)).rowcount == 0
+    stmt = (
+        insert(Action)
+        .values(row)
+        .on_conflict_do_nothing(index_elements=["client_action_id"])
+        .returning(Action.id)
+    )
+    assert db.execute(stmt).scalar_one_or_none() is not None  # first sync: stored
+    assert db.execute(stmt).scalar_one_or_none() is None  # repeated sync: ignored
 
 
 # --- Sites and users -----------------------------------------------------------------
