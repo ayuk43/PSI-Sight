@@ -1,0 +1,47 @@
+name: psisight
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    env_file: .env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-psisight}
+      POSTGRES_USER: ${POSTGRES_USER:-psisight}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./infra/postgres/20-test-db.sql:/docker-entrypoint-initdb.d/20-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mqtt:
+    image: eclipse-mosquitto:2
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mqtt-data:/mosquitto/data
+
+  api:
+    build: ./backend
+    env_file: .env
+    environment:
+      # Inside the Docker network the database host is "db", not localhost.
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-psisight}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-psisight}
+      MQTT_HOST: mqtt
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      mqtt:
+        condition: service_started
+
+volumes:
+  db-data:
+  mqtt-data:

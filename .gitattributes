@@ -1,0 +1,5 @@
+# Files run inside Linux containers must keep LF endings even when edited on Windows.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
